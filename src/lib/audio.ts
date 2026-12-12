@@ -269,8 +269,7 @@ export class ElysiaAudioSession {
             }
           };
 
-          // Sound setups are fully functional
-          this.setState("listening");
+          // Wait for server status === "connected" (after Gemini setupComplete) before listening.
 
         } catch (audioError: any) {
           console.error("Audio Context or Microphone Initialization Failed:", audioError);

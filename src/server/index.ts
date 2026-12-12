@@ -798,9 +798,9 @@ async function startServer() {
     );
     const apiKey = getGeminiApiKey();
 
-    // Read voice selection from query param (default: Luna)
+    // Read voice selection from query param (default: Charon)
     const reqUrl = new URL(req.url || "", `http://${req.headers.host}`);
-    const voiceName = reqUrl.searchParams.get("voice") || "Luna";
+    const voiceName = reqUrl.searchParams.get("voice") || "Charon";
     const avatarStyle = reqUrl.searchParams.get("avatarStyle") || "character";
 
     if (!apiKey) {
@@ -958,6 +958,16 @@ async function startServer() {
       
       console.log("[Gemini Connect] Attempting to establish Live session...");
       console.log(`[Gemini Connect] Using voice: ${voiceName}, avatar: ${avatarStyle}`);
+      let geminiSetupComplete = false;
+      let geminiSessionClosed = false;
+      const markGeminiReady = () => {
+        if (geminiSetupComplete || geminiSessionClosed) return;
+        geminiSetupComplete = true;
+        if (clientWs.readyState === 1) {
+          clientWs.send(JSON.stringify({ type: "status", status: "connected" }));
+        }
+        console.log("[Gemini Connect] Session established successfully");
+      };
       
       const session = await ai.live.connect({
         model: "gemini-3.1-flash-live-preview",
@@ -1681,6 +1691,9 @@ async function startServer() {
         },
         callbacks: {
           onmessage: (message: LiveServerMessage) => {
+            if ((message as any).setupComplete) {
+              markGeminiReady();
+            }
             // Audio Stream Chunk (model response audio play, 24kHz raw PCM)
             const audio = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
             if (audio) {
@@ -2003,6 +2016,7 @@ async function startServer() {
             }
           },
           onclose: (e: any) => {
+            geminiSessionClosed = true;
             const code = e?.code;
             const reason = e?.reason || "";
             console.log(`Gemini Live session closed (code=${code}, reason=${reason || "none"}, wasClean=${e?.wasClean})`);
@@ -2016,6 +2030,7 @@ async function startServer() {
             }
           },
           onerror: (error: any) => {
+            geminiSessionClosed = true;
             console.error("[Gemini Live Error]:", error);
             clientWs.send(JSON.stringify({ 
               type: "error", 
@@ -2025,20 +2040,24 @@ async function startServer() {
         }
       });
       
-      clientWs.send(JSON.stringify({ type: "status", status: "connected" }));
-      console.log("[Gemini Connect] Session established successfully");
+      // Fallback readiness timer in case an upstream session omits setupComplete.
+      const setupFallbackTimer = setTimeout(markGeminiReady, 1500);
       
       clientWs.on("message", (rawMsg) => {
         try {
           const msg = JSON.parse(rawMsg.toString());
-          if (msg.audio) {
-            session.sendRealtimeInput({
-              audio: { data: msg.audio, mimeType: "audio/pcm;rate=16000" }
-            });
-          } else if (msg.type === "video" && msg.video) {
-            session.sendRealtimeInput({
-              video: { data: msg.video, mimeType: "image/jpeg" }
-            });
+          if (typeof msg.audio === "string" && msg.audio.length > 0) {
+            if (geminiSetupComplete && !geminiSessionClosed) {
+              session.sendRealtimeInput({
+                audio: { data: msg.audio, mimeType: "audio/pcm;rate=16000" }
+              });
+            }
+          } else if (msg.type === "video" && typeof msg.video === "string" && msg.video.length > 0) {
+            if (geminiSetupComplete && !geminiSessionClosed) {
+              session.sendRealtimeInput({
+                video: { data: msg.video, mimeType: "image/jpeg" }
+              });
+            }
           } else if (msg.type === "browserApprovalResponse") {
             if (!canApproveBrowserActions || typeof msg.callId !== "string" || typeof msg.approved !== "boolean") {
               return;
@@ -2114,15 +2133,17 @@ async function startServer() {
               });
             })();
           } else if (msg.type === "toolResponse") {
-            session.sendToolResponse({
-              functionResponses: [
-                {
-                  name: msg.name,
-                  response: { output: msg.output },
-                  id: msg.id
-                }
-              ]
-            });
+            if (!geminiSessionClosed && msg.id && msg.name) {
+              session.sendToolResponse({
+                functionResponses: [
+                  {
+                    name: msg.name,
+                    response: { output: msg.output },
+                    id: msg.id
+                  }
+                ]
+              });
+            }
           }
         } catch (e) {
           console.error("Error editing/forwarding client frame message:", e);
@@ -2130,6 +2151,8 @@ async function startServer() {
       });
       
       clientWs.on("close", () => {
+        clearTimeout(setupFallbackTimer);
+        geminiSessionClosed = true;
         console.log("Client disconnected, closing Gemini session");
         connectedClients.delete(clientWs);
         for (const [callId, pending] of pendingBrowserApprovals) {
