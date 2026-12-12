@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: elysia-ai
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ELYSIA_DISABLE_AGENT
+        value: "1"
+      - key: GEMINI_API_KEY
+        sync: false
