@@ -305,6 +305,10 @@ export class ElysiaAudioSession {
             } else if (data.status === "connected") {
               this.setState("listening");
             } else if (data.status === "session_closed") {
+              if (data.reason || (data.code && data.code !== 1000 && data.code !== 1005)) {
+                const detail = data.reason ? `${data.reason} (code ${data.code})` : `code ${data.code}`;
+                this.onError(`Voice session closed by Gemini: ${detail}`);
+              }
               this.disconnect();
             }
             return;

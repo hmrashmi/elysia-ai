@@ -54,7 +54,10 @@ function readSecrets(): Secrets {
  * Resolve the active Gemini API key from environment (.env) or local storage.
  */
 export function getGeminiApiKey(): string | undefined {
-  return process.env.GEMINI_API_KEY?.trim() || readSecrets().geminiApiKey?.trim() || undefined;
+  const raw = process.env.GEMINI_API_KEY?.trim() || readSecrets().geminiApiKey?.trim();
+  if (!raw) return undefined;
+  const cleaned = raw.replace(/^["']+|["']+$/g, "").trim();
+  return cleaned || undefined;
 }
 
 /** Whether any usable key is configured (without revealing it). */

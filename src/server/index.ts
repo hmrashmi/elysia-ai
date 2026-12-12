@@ -2003,8 +2003,17 @@ async function startServer() {
             }
           },
           onclose: (e: any) => {
-            console.log(`Gemini Live session closed (code=${e?.code}, reason=${e?.reason || "none"}, wasClean=${e?.wasClean})`);
-            clientWs.send(JSON.stringify({ type: "status", status: "session_closed" }));
+            const code = e?.code;
+            const reason = e?.reason || "";
+            console.log(`Gemini Live session closed (code=${code}, reason=${reason || "none"}, wasClean=${e?.wasClean})`);
+            if (clientWs.readyState === 1) {
+              clientWs.send(JSON.stringify({
+                type: "status",
+                status: "session_closed",
+                code,
+                reason,
+              }));
+            }
           },
           onerror: (error: any) => {
             console.error("[Gemini Live Error]:", error);
